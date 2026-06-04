@@ -1,0 +1,107 @@
+# fritzbot program configuration.
+#
+# One block per scanning program. The core loops over every program with
+# `enabled: true`. Fritz ids (group_ids / filter_ids / allocation ids) are
+# placeholders until you run `python -m fritzbot.discover` with your token and
+# paste the real values here. LIONS is pre-filled from the legacy lionsbot.
+#
+# data_source:
+#   scan       -> new candidates from the scanning page (/api/candidates by
+#                 filter_ids, savedStatus=notSavedToAnySelected, last
+#                 scan_window_hours). These are UNSAVED candidates to triage.
+#   saved_group-> sources already saved to group_ids (follow-up tracking).
+#   saved_csv  -> a master CSV list (LIONS-style); master_csv_url required.
+#
+# A program may set BOTH `scan` triage and saved-source follow-up by listing
+# `also_follow_saved: true` alongside a scan data_source.
+
+defaults:
+  # Comment markers fritzbot reads back from Fritz for user feedback.
+  drop_marker: "[fritzbot drop]"
+  promote_marker: "[fritzbot promote]"
+  comment_tag: "fritzbot"            # prefix for bot-authored Fritz comments
+  taxonomy_id: 1018                  # Sitewide Taxonomy v0.1.7
+  followup_priority_cap: 4           # p5 reserved for human rapid-response
+  scan_window_hours: 24              # default look-back for new candidates
+
+programs:
+
+  lions:
+    label: "LIONS"
+    enabled: true
+    data_source: saved_csv
+    group_ids: [1876]
+    filter_ids: [1219]                # lions-partnership (group 1876)
+    master_csv_url: "https://sites.astro.caltech.edu/LIONS/data/lions_sample_InRbn.csv"
+    visibility_csv_url: "https://sites.astro.caltech.edu/LIONS/data/unclassified_visibility_InRbn.csv"
+    also_follow_saved: false
+    followup:
+      sedm: true
+      sedm_allocation_id: null       # auto-discovered if null (find_sedm_allocation)
+      p200: true                     # maintain top-N on the closest P200/NGPS run
+      p200_max_per_run: 40
+    # LIONS-specific tuning lives in the plugin; these are overridable knobs.
+    thresholds:
+      bright_cut: 19.0
+      faint_limit: 19.7
+      z_150mpc: 0.0343
+      sedm_mag_hard_limit: 19.2
+
+  cnrs_sn:
+    label: "CNRS-SN"
+    enabled: false                   # flip on after confirming stream access
+    data_source: scan
+    group_ids: [1955]                # CNRS-SN group; 0 unsaved candidates seen via
+    filter_ids: []                   # this token (objects are LSST-stream numeric ids)
+    also_follow_saved: true
+    followup:
+      sedm: true
+      sedm_allocation_id: null
+      p200: false
+    thresholds:
+      bright_cut: 19.0
+      faint_limit: 19.5
+      # CNRS runs on the LSST alert stream (single-visit 5σ depth ~24.5), so a
+      # source is still "active" well past LIONS's mag-21 cut. Without these,
+      # genuinely-active mag~21-22 sources with recent detections were wrongly
+      # flagged MISSED (the LIONS default mag_limit=21).
+      missed_mag_limit: 24.0
+      missed_faint_mag: 23.0
+
+  cnrs_kn:
+    label: "CNRS-KN"
+    enabled: false
+    data_source: scan
+    group_ids: [1840]                # CNRS group (per Chris: CNRS-KN feed)
+    filter_ids: []
+    also_follow_saved: true
+    followup:
+      sedm: false                    # KN follow-up is rapid-response; tune later
+      sedm_allocation_id: null
+      p200: false
+    thresholds:
+      # KN signature gates (used by the plugin's is_of_interest).
+      max_rise_days: 4.0             # fast rise
+      max_age_days: 10.0             # young
+      bluer_than_g_minus_r: 0.3      # blue
+      max_redshift: 0.05             # nearby
+      # LSST-stream depth — same rationale as cnrs_sn (don't MISSED mag~21-22).
+      missed_mag_limit: 24.0
+      missed_faint_mag: 23.0
+
+  lsst_ztfrest:
+    label: "LSST-ZTFRest"
+    enabled: false                   # flip on once the scan plugin lands (M6)
+    data_source: scan
+    group_ids: [1937]                # LSST-ZTFReST (confirmed: returns shift-report objs)
+    filter_ids: [1249, 1251]         # "fast transient" (stream 1007), "fast transient ZTF"
+    also_follow_saved: true
+    followup:
+      sedm: false
+      sedm_allocation_id: null
+      p200: false
+    thresholds:
+      # Fast-transient gates.
+      max_rise_days: 5.0
+      max_fade_days: 15.0
+      reject_sgscore_above: 0.9      # likely stellar -> reject
